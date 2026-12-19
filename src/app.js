@@ -275,7 +275,7 @@ function finish(g, res) {
 }
 
 // ---------- microphone ----------
-let ac = null, mic = null, analyser = null, buf = null, raf = 0, holdUntil = 0, silentSince = 0, wake = null;
+let ac = null, micAc = null, rebuilt = false, mic = null, analyser = null, buf = null, raf = 0, holdUntil = 0, silentSince = 0, wake = null;
 // iOS only lets audio start from a tap, and only synchronously within it, so call this first thing in tap handlers.
 function ensureAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
@@ -290,7 +290,7 @@ async function keepAwake(on) {
   } catch (e) {}
 }
 function pauseListening(msg) {
-  if (!running) return;
+  if (!running && !calib) return;
   cancelAnimationFrame(raf);
   $('#resumeMsg').textContent = msg; $('#resumeBox').hidden = false;
   $('#tInfo').textContent = 'Listening paused.';
@@ -298,14 +298,14 @@ function pauseListening(msg) {
 async function resumeListening() {
   ensureAudio();
   $('#resumeBox').hidden = true;
-  if (mic && mic.getTracks().every(t => t.readyState === 'live')) { await ac.resume().catch(() => {}); tracker.reset(); cancelAnimationFrame(raf); loop(); $('#tInfo').textContent = 'Listening, tuned to A4 = ' + set().a4 + ' Hz. Play the notes in order.'; }
-  else { if (mic) mic.getTracks().forEach(t => t.stop()); mic = null; await startMic(); }
+  if (mic && micAc && micAc.state !== 'closed' && mic.getTracks().every(t => t.readyState === 'live')) { await micAc.resume().catch(() => {}); silentSince = performance.now(); tracker.reset(); cancelAnimationFrame(raf); loop(); $('#tInfo').textContent = 'Listening, tuned to A4 = ' + set().a4 + ' Hz. Play the notes in order.'; }
+  else { releaseMic(); rebuilt = false; await startMic(); }
   if (attempt && attempt.i < attempt.target.length) { attempt.start = performance.now(); holdUntil = attempt.start + 300; }
   keepAwake(true);
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !running || !mic) return;
-  const dead = mic.getTracks().some(t => t.readyState !== 'live') || (ac && ac.state !== 'running');
+  const dead = mic.getTracks().some(t => t.readyState !== 'live') || (micAc && micAc.state !== 'running');
   if (dead) pauseListening('The iPad stopped the microphone while the trainer was in the background.');
   else keepAwake(true);
 });
@@ -315,30 +315,44 @@ async function startMic() {
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('unsupported');
     if (!window.isSecureContext && location.protocol !== 'file:') throw Object.assign(new Error('insecure'), { name: 'InsecureContext' });
-    ensureAudio();
+    ensureAudio(); // unlocks playback (Hear it) while we still have the tap
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (!running && !calib && !calibPending) { stream.getTracks().forEach(t => t.stop()); return; }
-    await ac.resume().catch(() => {});
+    releaseMic();
+    // Listen through a context made after capture starts, at the mic's own sample rate: Safari can deliver
+    // silence to a context created earlier or running at a different rate. Capture also lifts autoplay limits.
+    const rate = (stream.getAudioTracks()[0].getSettings() || {}).sampleRate;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { micAc = rate ? new AC({ sampleRate: rate }) : new AC(); } catch (e) { micAc = new AC(); }
+    await Promise.race([micAc.resume().catch(() => {}), new Promise(r => setTimeout(r, 800))]);
     for (const t of stream.getAudioTracks()) t.addEventListener('ended', () => { if (mic === stream) pauseListening('The microphone was interrupted (perhaps by another app or a call).'); });
-    ac.onstatechange = () => { if (mic && running && ac.state !== 'running' && document.visibilityState === 'visible') pauseListening('Audio was interrupted.'); };
-    const src = ac.createMediaStreamSource(stream);
-    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 140;
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5000;
-    analyser = ac.createAnalyser(); analyser.fftSize = 2048;
-    src.connect(hp); hp.connect(lp); lp.connect(analyser);
+    const myAc = micAc;
+    myAc.onstatechange = () => { if (micAc === myAc && mic && running && myAc.state === 'interrupted' && document.visibilityState === 'visible') pauseListening('Audio was interrupted.'); };
+    const src = micAc.createMediaStreamSource(stream);
+    const hp = micAc.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 140;
+    const lp = micAc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5000;
+    analyser = micAc.createAnalyser(); analyser.fftSize = 2048;
+    const mute = micAc.createGain(); mute.gain.value = 0; // keeps the graph pulled in browsers that skip unconnected nodes
+    src.connect(hp); hp.connect(lp); lp.connect(analyser); analyser.connect(mute); mute.connect(micAc.destination);
     buf = new Float32Array(analyser.fftSize);
     mic = stream; syncTracker(); tracker.reset(); silentSince = performance.now();
     $('#resumeBox').hidden = true;
+    if (micAc.state !== 'running') { pauseListening('Tap to let the trainer start listening.'); return; }
     $('#bMic').classList.add('live');
     $('#micNote').hidden = true; $('#manual').hidden = true;
     $('#tInfo').textContent = 'Listening, tuned to A4 = ' + set().a4 + ' Hz. Play the notes in order.';
     loop();
   } catch (e) { micFailed(e); }
 }
-function stopMic() {
-  cancelAnimationFrame(raf); $('#resumeBox').hidden = true;
+function releaseMic() {
+  cancelAnimationFrame(raf);
   if (mic) mic.getTracks().forEach(t => t.stop());
   mic = null;
+  if (micAc) { const m = micAc; micAc = null; m.close().catch(() => {}); }
+}
+function stopMic() {
+  $('#resumeBox').hidden = true; rebuilt = false;
+  releaseMic();
   $('#bMic').classList.remove('live');
   $('#tInfo').textContent = 'Microphone off.'; $('#tNote').textContent = '–'; $('#tLevel').style.width = '0';
   $('#manual').hidden = true;
@@ -360,9 +374,14 @@ function loop() {
   raf = requestAnimationFrame(loop);
   analyser.getFloatTimeDomainData(buf);
   const t = performance.now();
-  const fr = C.yin(buf, ac.sampleRate);
+  const fr = C.yin(buf, micAc.sampleRate);
   if (fr.rms > 1e-7) silentSince = t;
-  else if (t - silentSince > 3000 && running) { pauseListening('The microphone is sending silence. This sometimes happens on iPad after switching apps or audio devices.'); return; }
+  else if (t - silentSince > 3000 && (running || calib)) {
+    cancelAnimationFrame(raf);
+    if (!rebuilt) { rebuilt = true; $('#tInfo').textContent = 'The microphone went quiet; reconnecting…'; releaseMic(); startMic(); return; }
+    pauseListening('The microphone is sending silence. Check that the right microphone is chosen (on a Mac: System Settings › Sound › Input, and that its input level isn’t at zero), then tap Resume.');
+    return;
+  }
   $('#tLevel').style.width = Math.min(100, fr.rms * 400) + '%';
   const voiced = fr.f > 0 && fr.clarity > 0.8 && fr.rms > tracker.opt.gate;
   if (voiced) {
