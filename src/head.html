@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#6e1630">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Concertina">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Concertina sight-reading</title>
+<meta name="claude:search" content="A sight-reading trainer for the English concertina. It shows short phrases of staff notation in treble or bass clef, listens through the microphone to check each note is played in order and in the right octave, and schedules phrases with spaced repetition. A claret header band sits over a large white score card, with a live pitch readout and progress charts; it works like a flashcard app for reading music.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1ee,#17121a);--ink:light-dark(#1d1719,#f1eaee);--mute:light-dark(#6b5f64,#b5a8ae);
+--band:#6e1630;--band2:#4f0f22;--onband:#fff4f6;--paper:#fffdfb;--line:light-dark(#ddd3d6,#3a2f36);--panel:light-dark(#fff,#221a20);
+--acc:#0a6cff;--ok:#1d7f4a;--bad:#d1322a;--fix:#c27a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;-webkit-text-size-adjust:100%;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;touch-action:manipulation}
+button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+header{background:var(--band);color:var(--onband)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left))}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:max(18px,env(safe-area-inset-top)) 0 0}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:700;flex:1 1 auto}
+.chips{display:flex;gap:18px;flex-wrap:wrap}
+.chip b{display:block;font-size:24px;line-height:1.1}
+.chip span{font-size:13px;opacity:.85}
+nav{display:flex;gap:4px;margin-top:14px}
+nav button{background:none;border:0;color:var(--onband);padding:10px 16px;min-height:44px;border-radius:10px 10px 0 0;cursor:pointer;opacity:.8}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1;font-weight:600}
+nav button:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{padding:20px 0 max(48px,env(safe-area-inset-bottom))}#stats{margin-top:4px}
+[hidden]{display:none!important}
+.score{background:var(--paper);color:#1d1719;border-radius:14px;border:1px solid var(--line);padding:10px 12px 6px;min-height:min(46vh,380px);display:flex;flex-direction:column}
+.meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:14px;color:#6b5f64}
+#staff{flex:1;display:flex;align-items:center;justify-content:center}
+#staff svg{width:100%;height:auto;max-height:min(40vh,330px)}
+.feedback{min-height:28px;font-size:18px;font-weight:600;text-align:center;padding:6px 0 2px;color:#1d1719}
+.feedback.bad{color:var(--bad)}.feedback.good{color:var(--ok)}
+.controls{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;margin-top:16px}
+@media(max-width:720px){.controls{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.btn{min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;font-weight:600}
+.btn.primary{background:var(--band);border-color:var(--band);color:var(--onband)}
+.btn.live{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+.btn:active:not([disabled]){filter:brightness(.92)}
+@media(hover:none) and (pointer:coarse){.btn,nav button{min-height:52px;padding-left:22px;padding-right:22px;font-size:17px}.btns{gap:12px}#bMic{min-width:7em}.kbd-hint{display:none}}
+.resume{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px;border-radius:10px;background:light-dark(#e8f1ff,#1a2a44)}
+.tuner{display:flex;align-items:center;gap:16px}
+.tuner .note{font-size:44px;font-weight:700;line-height:1;width:3.2ch;font-variant-numeric:tabular-nums}
+.gauge{flex:1}
+.bar{height:10px;background:light-dark(#eee6e8,#33282f);border-radius:6px;position:relative;overflow:hidden;margin:6px 0}
+.bar i{position:absolute;top:0;bottom:0;left:0;background:var(--band);border-radius:6px}
+.cents i{left:auto;width:4px;background:var(--acc);border-radius:2px}
+.cents::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mute)}
+.small{font-size:13px;color:var(--mute)}
+.note-box{margin-top:12px;padding:12px;border-radius:10px;background:light-dark(#fbeef1,#3a1a26);font-size:15px}
+.note-box[hidden]{display:none}
+.grades{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat b{display:block;font-size:34px;line-height:1.1}
+.stat span{font-size:14px;color:var(--mute)}
+h2{font-size:22px;margin:24px 0 10px}
+.rows{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.row .bar{height:14px;margin:0}
+.row .bar i.seen{background:light-dark(#d9a8b6,#7d3550)}
+.days{display:flex;align-items:flex-end;gap:4px;height:120px;border-bottom:1px solid var(--line)}
+.days div{flex:1;background:var(--band);border-radius:4px 4px 0 0;position:relative;min-height:2px}
+.days div i{position:absolute;left:0;right:0;bottom:0;background:var(--ok);border-radius:4px 4px 0 0}
+.dlab{display:flex;gap:4px;font-size:12px;color:var(--mute)}.dlab span{flex:1;text-align:center}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+form.set{display:grid;gap:14px;max-width:640px}
+form.set label{display:grid;gap:4px}
+form.set input[type=number],form.set select{min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px}
+.keys{display:flex;flex-wrap:wrap;gap:8px 18px}
+.keys label{display:flex;align-items:center;gap:6px}
+input[type=checkbox]{width:20px;height:20px}
+input[type=range]{width:100%}
+textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px}
+kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .08s}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="top">
+   <h1>Concertina sight-reading</h1>
+   <div class="chips">
+    <div class="chip"><b id="cDue">–</b><span>due now</span></div>
+    <div class="chip"><b id="cNew">–</b><span>new left today</span></div>
+    <div class="chip"><b id="cToday">–</b><span>played today</span></div>
+   </div>
+  </div>
+  <nav role="tablist">
+   <button role="tab" id="tab-practise" aria-selected="true" data-v="practise">Practise</button>
+   <button role="tab" id="tab-progress" aria-selected="false" data-v="progress">Progress</button>
+   <button role="tab" id="tab-settings" aria-selected="false" data-v="settings">Settings</button>
+  </nav>
+ </div>
+</header>
+<main class="wrap">
+ <section class="view" id="v-practise">
+  <div class="score">
+   <div class="meta"><span id="mKey">Loading the notation engine…</span><span id="mSrc"></span></div>
+   <div id="staff"></div>
+   <div class="feedback" id="fb" aria-live="polite"></div>
+  </div>
+  <div class="controls">
+   <div class="panel">
+    <label class="small" for="sigSel" style="display:block;margin-bottom:4px">Key signature this session</label>
+    <select id="sigSel" style="width:100%;min-height:44px;margin-bottom:12px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px"></select>
+    <div class="btns">
+     <button class="btn primary" id="bMic">Start</button>
+     <button class="btn" id="bSkip" title="Counts as a miss (S)">Skip</button>
+     <button class="btn" id="bHear" title="Play the phrase (H)">Hear it</button>
+     <button class="btn" id="bNames" title="Show note names (N)">Names</button>
+    </div>
+    <div class="note-box" id="micNote" hidden></div>
+    <div class="grades" id="manual" hidden>
+     <span class="small" style="width:100%">Mark yourself:</span>
+     <button class="btn" data-g="1">Missed</button><button class="btn" data-g="2">Hard</button><button class="btn" data-g="3">Good</button><button class="btn" data-g="4">Easy</button>
+    </div>
+    <div class="resume" id="resumeBox" hidden><span id="resumeMsg">Listening paused.</span><button class="btn primary" id="bResume">Resume listening</button></div>
+    <p class="small kbd-hint" style="margin:12px 0 0">Shortcuts: <kbd>Space</kbd> start/stop, <kbd>S</kbd> skip, <kbd>H</kbd> hear, <kbd>N</kbd> names. Wrong notes are marked red; find the right one to carry on.</p>
+   </div>
+   <div class="panel">
+    <div class="tuner">
+     <div class="note" id="tNote">–</div>
+     <div class="gauge">
+      <div class="small">Tuning <span id="tCents"></span></div>
+      <div class="bar cents"><i id="tCentsBar" style="left:50%"></i></div>
+      <div class="small">Level</div>
+      <div class="bar"><i id="tLevel" style="width:0"></i></div>
+     </div>
+    </div>
+    <p class="small" id="tInfo" style="margin:10px 0 0">Microphone off.</p>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="bCal" title="Measure how your concertina is tuned">Calibrate tuning</button></div>
+   </div>
+  </div>
+ </section>
+
+ <section class="view" id="v-progress" hidden>
+  <div class="grid" id="stats"></div>
+  <h2>Last 14 days</h2>
+  <div class="days" id="days"></div>
+  <div class="dlab" id="dlab"></div>
+  <div class="legend"><span><i style="background:var(--band)"></i>Phrases played</span><span><i style="background:var(--ok)"></i>Clean first time</span></div>
+  <h2>By key</h2>
+  <div class="rows" id="keyRows"></div>
+  <div class="legend"><span><i style="background:light-dark(#d9a8b6,#7d3550)"></i>Started</span><span><i style="background:var(--band)"></i>Secure (reviewed at least twice, next review a week or more away)</span></div>
+  <h2>By level</h2>
+  <div class="rows" id="lvlRows"></div>
+  <h2>Trickiest phrases</h2>
+  <div class="rows" id="hard"></div>
+ </section>
+
+ <section class="view" id="v-settings" hidden>
+  <form class="set" id="setForm">
+   <label>Countdown before the first phrase, in seconds <input type="number" id="sCount" min="0" max="120" step="1"></label>
+   <label>New phrases per day <input type="number" id="sNew" min="0" max="200"><span class="small">Reviews of phrases you’ve already met come on top of this. When you run out, you can always learn 10 more.</span></label>
+   <label>Start new phrases from level
+    <select id="sLevel">
+     <option value="1">1 – single notes</option><option value="2">2 – two-note intervals</option><option value="3">3 – chord figures, low notes in bass clef</option>
+     <option value="4">4 – two-chord cadences, high and low notes</option><option value="5">5 – one-bar phrases and tune bars</option><option value="6">6 – two-bar chord phrases</option><option value="7">7 – two-bar tune fragments</option>
+    </select></label>
+   <div><div style="margin-bottom:4px">Keys</div><div class="keys" id="sKeys"></div></div>
+   <label>Tuning reference, A4 in Hz <input type="number" id="sA4" min="415" max="466" step="0.1"><span class="small">Set automatically by Calibrate tuning on the Practise page.</span></label>
+   <label>Microphone sensitivity <input type="range" id="sGate" min="1" max="40"><span class="small">Move left if quiet notes are missed, right if background noise triggers notes.</span></label>
+   <label>Note must hold steady for (ms) <input type="number" id="sStable" min="30" max="250" step="10"></label>
+   <label>"Quick" start, in seconds (faster than this with no mistakes schedules the phrase further out) <input type="number" id="sFast" min="0.5" max="10" step="0.1"></label>
+   <label>"Slow" start, in seconds (slower than this counts as hard) <input type="number" id="sSlow" min="1" max="20" step="0.5"></label>
+   <div class="btns"><button class="btn primary" type="submit">Save settings</button><span class="small" id="sSaved"></span></div>
+  </form>
+  <h2>Back up or move your progress</h2>
+  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept.</p>
+  <div class="btns"><button class="btn primary" id="bSave">Save progress file</button><button class="btn" id="bShare" hidden>Share progress file…</button><button class="btn" id="bOpen">Open progress file</button><input type="file" id="fOpen" accept=".json,application/json,text/plain" hidden></div>
+  <details style="margin-top:14px"><summary class="small" style="cursor:pointer">Copy and paste as text instead</summary>
+  <div class="btns" style="margin-top:10px"><button class="btn" id="bCopy">Copy progress</button><button class="btn" id="bLoad">Merge pasted progress</button></div>
+  <textarea id="tData" placeholder="Paste copied progress here, then press Merge pasted progress" style="margin-top:10px"></textarea></details>
+  <div class="btns" style="margin-top:14px"><button class="btn" id="bReset">Reset all progress</button></div>
+  <p class="small" id="dataMsg"></p>
+  <p class="small" id="storeMsg"></p>
+ </section>
+</main>
