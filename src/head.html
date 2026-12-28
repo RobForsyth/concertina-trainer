@@ -177,14 +177,14 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
     </select></label>
    <div><div style="margin-bottom:4px">Keys</div><div class="keys" id="sKeys"></div></div>
    <label>Tuning reference, A4 in Hz <input type="number" id="sA4" min="415" max="466" step="0.1"><span class="small">Set automatically by Calibrate tuning on the Practise page.</span></label>
-   <label>Microphone sensitivity <input type="range" id="sGate" min="1" max="40"><span class="small">Move left if quiet notes are missed, right if background noise triggers notes.</span></label>
+   <label>Microphone sensitivity <input type="range" id="sGate" min="1" max="40"><span class="small">Move left if quiet notes are missed, right if background noise triggers notes. Remembered separately on each device.</span></label>
    <label>Note must hold steady for (ms) <input type="number" id="sStable" min="30" max="250" step="10"></label>
    <label>"Quick" start, in seconds (faster than this with no mistakes schedules the phrase further out) <input type="number" id="sFast" min="0.5" max="10" step="0.1"></label>
    <label>"Slow" start, in seconds (slower than this counts as hard) <input type="number" id="sSlow" min="1" max="20" step="0.5"></label>
    <div class="btns"><button class="btn primary" type="submit">Save settings</button><span class="small" id="sSaved"></span></div>
   </form>
   <h2>Back up or move your progress</h2>
-  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept.</p>
+  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept. File names say which device they came from and when.</p>
   <div class="btns"><button class="btn primary" id="bSave">Save progress file</button><button class="btn" id="bShare" hidden>Share progress file…</button><button class="btn" id="bOpen">Open progress file</button><input type="file" id="fOpen" accept=".json,application/json,text/plain" hidden></div>
   <details style="margin-top:14px"><summary class="small" style="cursor:pointer">Copy and paste as text instead</summary>
   <div class="btns" style="margin-top:10px"><button class="btn" id="bCopy">Copy progress</button><button class="btn" id="bLoad">Merge pasted progress</button></div>

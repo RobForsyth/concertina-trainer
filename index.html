@@ -176,14 +176,14 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
     </select></label>
    <div><div style="margin-bottom:4px">Keys</div><div class="keys" id="sKeys"></div></div>
    <label>Tuning reference, A4 in Hz <input type="number" id="sA4" min="415" max="466" step="0.1"><span class="small">Set automatically by Calibrate tuning on the Practise page.</span></label>
-   <label>Microphone sensitivity <input type="range" id="sGate" min="1" max="40"><span class="small">Move left if quiet notes are missed, right if background noise triggers notes.</span></label>
+   <label>Microphone sensitivity <input type="range" id="sGate" min="1" max="40"><span class="small">Move left if quiet notes are missed, right if background noise triggers notes. Remembered separately on each device.</span></label>
    <label>Note must hold steady for (ms) <input type="number" id="sStable" min="30" max="250" step="10"></label>
    <label>"Quick" start, in seconds (faster than this with no mistakes schedules the phrase further out) <input type="number" id="sFast" min="0.5" max="10" step="0.1"></label>
    <label>"Slow" start, in seconds (slower than this counts as hard) <input type="number" id="sSlow" min="1" max="20" step="0.5"></label>
    <div class="btns"><button class="btn primary" type="submit">Save settings</button><span class="small" id="sSaved"></span></div>
   </form>
   <h2>Back up or move your progress</h2>
-  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept.</p>
+  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept. File names say which device they came from and when.</p>
   <div class="btns"><button class="btn primary" id="bSave">Save progress file</button><button class="btn" id="bShare" hidden>Share progress file…</button><button class="btn" id="bOpen">Open progress file</button><input type="file" id="fOpen" accept=".json,application/json,text/plain" hidden></div>
   <details style="margin-top:14px"><summary class="small" style="cursor:pointer">Copy and paste as text instead</summary>
   <div class="btns" style="margin-top:10px"><button class="btn" id="bCopy">Copy progress</button><button class="btn" id="bLoad">Merge pasted progress</button></div>
@@ -531,11 +531,15 @@ const LIB = C.buildLibrary();
 const BY_ID = Object.fromEntries(LIB.map(c => [c.id, c]));
 const ORDER = new Map(LIB.map((c, i) => [c.id, i]));
 const LS = 'concertina-trainer.v1';
-const DEF = { countdown: 20, newPerDay: 25, minLevel: 1, keys: C.KEY_ORDER.slice(), a4: 440, gate: 8, stableMs: 70, fast: 1.5, slow: 4 };
+// iPadOS Safari calls itself a Mac, so tell an iPad by its touch screen.
+const IPAD = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const DEVICE = IPAD ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
+const GATE = IPAD ? 1 : 8; // the iPad's microphone is much quieter, so it starts at full sensitivity
+const DEF = { countdown: 20, newPerDay: 25, minLevel: 1, keys: C.KEY_ORDER.slice(), a4: 440, gate: GATE, stableMs: 70, fast: 1.5, slow: 4 };
 const GRADE = ['', 'Again', 'Hard', 'Good', 'Easy'];
 
 // ---------- state & storage ----------
-let S = { v: 1, cards: {}, days: {}, settings: { ...DEF, sv: 3 }, sigLast: {}, updated: 0 };
+let S = { v: 1, cards: {}, days: {}, settings: { ...DEF, sv: 4 }, sigLast: {}, updated: 0 };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const set = () => ({ ...DEF, ...S.settings });
 function adopt(x) {
@@ -544,7 +548,8 @@ function adopt(x) {
   const sv = S.settings.sv || 1;
   if (sv < 2 && S.settings.newPerDay === 10) S.settings.newPerDay = 25;
   if (sv < 3) { for (const k of ['F', 'Dm', 'Bb', 'Gm']) if (!S.settings.keys.includes(k)) S.settings.keys.push(k); }
-  S.settings.sv = 3;
+  if (sv < 4 && IPAD && S.settings.gate === 8) S.settings.gate = GATE; // still on the old default
+  S.settings.sv = 4;
   S.sigLast = x.sigLast || {};
   return true;
 }
@@ -563,8 +568,8 @@ function merge(x) {
   }
   for (const [d, r] of Object.entries(x.days || {})) { const mine = S.days[d]; if (!mine || (r.n || 0) > (mine.n || 0)) S.days[d] = r; }
   for (const [g, t] of Object.entries(x.sigLast || {})) if (!(S.sigLast ||= {})[g] || t > S.sigLast[g]) S.sigLast[g] = t;
-  // a device with no progress of its own also takes the other device's settings (keys, pace, tuning)
-  if (wasEmpty && x.settings) adopt(JSON.parse(JSON.stringify({ ...S, settings: { ...x.settings } })));
+  // a device with no progress of its own also takes the other device's settings (keys, pace, tuning), but not its microphone sensitivity
+  if (wasEmpty && x.settings) adopt(JSON.parse(JSON.stringify({ ...S, settings: { ...x.settings, gate: set().gate } })));
   return { added, newer };
 }
 
@@ -1018,18 +1023,20 @@ $('#setForm').addEventListener('submit', e => {
   e.preventDefault();
   const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) ? v : d; };
   const keys = [...document.querySelectorAll('#sKeys input:checked')].map(i => i.value);
-  S.settings = { sv: 3, countdown: Math.max(0, num('#sCount', 20)), newPerDay: num('#sNew', DEF.newPerDay), minLevel: num('#sLevel', 1), a4: num('#sA4', 440), gate: num('#sGate', 8), stableMs: num('#sStable', 70), fast: num('#sFast', 1.5), slow: num('#sSlow', 4), keys: keys.length ? keys : DEF.keys.slice() };
+  S.settings = { sv: 4, countdown: Math.max(0, num('#sCount', 20)), newPerDay: num('#sNew', DEF.newPerDay), minLevel: num('#sLevel', 1), a4: num('#sA4', 440), gate: num('#sGate', GATE), stableMs: num('#sStable', 70), fast: num('#sFast', 1.5), slow: num('#sSlow', 4), keys: keys.length ? keys : DEF.keys.slice() };
   save(); applySettings(); queue = []; refresh(); if (!running) showIntro();
   $('#sSaved').textContent = 'Saved.';
   setTimeout(() => $('#sSaved').textContent = '', 2000);
 });
 $('#sGate').addEventListener('input', () => { tracker.opt.gate = $('#sGate').value / 1000; });
-const fileName = () => 'concertina-progress-' + today() + '.json';
+$('#sGate').addEventListener('change', () => { S.settings = { ...set(), gate: +$('#sGate').value }; save(); }); // kept without pressing Save settings
+const fileName = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return 'concertina-progress-' + DEVICE + '-' + today() + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json'; };
 const progressBlob = () => new Blob([JSON.stringify(S)], { type: 'application/json' });
 $('#bSave').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(progressBlob()); a.download = fileName();
+  const name = a.download;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  $('#dataMsg').textContent = 'Saved ' + fileName() + ' to your Downloads' + (/Mac|iP/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? ' (in the Files app)' : '') + '.';
+  $('#dataMsg').textContent = 'Saved ' + name + ' to your Downloads' + (/Mac|iP/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? ' (in the Files app)' : '') + '.';
 });
 try {
   const probe = new File(['{}'], 'x.json', { type: 'application/json' });
