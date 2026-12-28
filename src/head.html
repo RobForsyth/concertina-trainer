@@ -97,6 +97,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
  <div class="wrap">
   <div class="top">
    <h1>Concertina sight-reading</h1>
+   <span id="syncChip" hidden style="font-size:13px;opacity:.85"></span>
    <div class="chips">
     <div class="chip"><b id="cDue">–</b><span>due now</span></div>
     <div class="chip"><b id="cNew">–</b><span>new left today</span></div>
@@ -183,8 +184,25 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
    <label>"Slow" start, in seconds (slower than this counts as hard) <input type="number" id="sSlow" min="1" max="20" step="0.5"></label>
    <div class="btns"><button class="btn primary" type="submit">Save settings</button><span class="small" id="sSaved"></span></div>
   </form>
+  <div id="syncBox">
+  <h2>Sync between devices</h2>
+  <div id="syncOff">
+   <p class="small" style="margin-top:0">Keeps this device and your others up to date by themselves, through a private repository on your GitHub account. Do steps 1 and 2 once, then step 3 on each device (on iPad, inside the Home Screen app).</p>
+   <ol class="small">
+    <li><a href="https://github.com/new?name=concertina-progress&amp;visibility=private" target="_blank" rel="noopener">Create a repository</a> called <b>concertina-progress</b>. Choose <b>Private</b>.</li>
+    <li><a href="https://github.com/settings/personal-access-tokens/new?name=Concertina+sync&amp;description=Lets+the+concertina+trainer+save+progress&amp;expires_in=none&amp;contents=write" target="_blank" rel="noopener">Create an access token</a>. Under Repository access choose <b>Only select repositories</b> and pick concertina-progress. Under Permissions, <b>Contents</b> should be <b>Read and write</b>. Copy the token when it’s shown.</li>
+    <li>Paste the token here. It’s kept on this device only and is never put in a progress file.</li>
+   </ol>
+   <div class="btns"><input type="password" id="syncToken" aria-label="GitHub access token" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px"><button class="btn primary" id="bSyncOn">Turn on sync</button></div>
+   <p class="small" id="syncSetupMsg" aria-live="polite"></p>
+  </div>
+  <div id="syncOn" hidden>
+   <p class="small" id="syncMsg" style="margin-top:0" aria-live="polite">Syncing…</p>
+   <div class="btns"><button class="btn" id="bSyncNow">Sync now</button><button class="btn" id="bSyncStop">Stop syncing</button></div>
+  </div>
+  </div>
   <h2>Back up or move your progress</h2>
-  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). To move it, save a progress file on one device and open it on the other. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept. File names say which device they came from and when.</p>
+  <p class="small" style="margin-top:0">Progress is stored separately on each device (and on iPad, the Home Screen app keeps its own copy apart from Safari). Without sync, save a progress file on one device and open it on the other to move it. Opening a file merges it with what’s here: for each phrase, the most recently practised version wins, and this device’s settings are kept. File names say which device they came from and when.</p>
   <div class="btns"><button class="btn primary" id="bSave">Save progress file</button><button class="btn" id="bShare" hidden>Share progress file…</button><button class="btn" id="bOpen">Open progress file</button><input type="file" id="fOpen" accept=".json,application/json,text/plain" hidden></div>
   <details style="margin-top:14px"><summary class="small" style="cursor:pointer">Copy and paste as text instead</summary>
   <div class="btns" style="margin-top:10px"><button class="btn" id="bCopy">Copy progress</button><button class="btn" id="bLoad">Merge pasted progress</button></div>

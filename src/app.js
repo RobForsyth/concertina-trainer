@@ -25,6 +25,7 @@ function adopt(x) {
   if (sv < 4 && IPAD && S.settings.gate === 8) S.settings.gate = GATE; // still on the old default
   S.settings.sv = 4;
   S.sigLast = x.sigLast || {};
+  if (x.reset) S.reset = x.reset;
   return true;
 }
 try { const raw = localStorage.getItem(LS); if (raw) adopt(JSON.parse(raw)); } catch (e) {}
@@ -34,7 +35,7 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 function merge(x) {
   if (!x || typeof x !== 'object' || !x.cards) return null;
   let added = 0, newer = 0;
-  const wasEmpty = !Object.keys(S.cards).length;
+  const wasEmpty = !Object.keys(S.cards).length && !S.reset;
   for (const [id, c] of Object.entries(x.cards)) {
     const mine = S.cards[id];
     if (!mine) { S.cards[id] = c; added++; }
@@ -52,6 +53,7 @@ function save() {
   S.updated = Date.now();
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
   if (docRef && dbReady) flush();
+  syncSoon();
 }
 async function flush() {
   if (writing) { again = true; return; }
@@ -133,7 +135,7 @@ function startSession() {
   (S.sigLast ||= {})[sessionSig] = Date.now(); save();
   $('#bMic').textContent = 'Stop'; $('#sigSel').disabled = true;
   ensureAudio();
-  startMic(); keepAwake(true);
+  startMic(); keepAwake(true); sync();
   countdown(set().countdown);
 }
 function countdown(sec) {
@@ -160,7 +162,7 @@ function stopSession() {
   running = false; clearInterval(countTimer); clearTimeout(finish.t);
   stopMic(); keepAwake(false); sessionSig = null; queue = []; aheadMode = false;
   $('#bMic').textContent = 'Start'; $('#sigSel').disabled = false;
-  showIntro();
+  showIntro(); sync();
 }
 const dayRec = () => (S.days[today()] ||= { n: 0, clean: 0, rt: 0, rtn: 0, fresh: 0 });
 const newLeft = () => Math.max(0, set().newPerDay + sessionExtra - ((S.days[today()] || {}).fresh || 0));
@@ -538,8 +540,96 @@ let resetArmed = false;
 $('#bReset').addEventListener('click', () => {
   if (!resetArmed) { resetArmed = true; $('#bReset').textContent = 'Press again to erase all progress'; setTimeout(() => { resetArmed = false; $('#bReset').textContent = 'Reset all progress'; }, 4000); return; }
   resetArmed = false; $('#bReset').textContent = 'Reset all progress';
-  S.cards = {}; S.days = {}; save(); if (running) stopSession(); else showIntro(); $('#dataMsg').textContent = 'Progress erased.';
+  S.cards = {}; S.days = {}; S.reset = Date.now(); save(); sync(); if (running) stopSession(); else showIntro(); $('#dataMsg').textContent = 'Progress erased.';
 });
+
+// ---------- automatic sync through a private GitHub repository ----------
+// The access token lives under its own key so that it never ends up in a progress file.
+const SYNC_LS = 'concertina-trainer.sync', SYNC_REPO = 'concertina-progress', SYNC_FILE = 'progress.json';
+let syncCfg = null, syncing = false, syncAgain = false, syncTimer = 0;
+try { syncCfg = JSON.parse(localStorage.getItem(SYNC_LS)); } catch (e) {}
+const syncSay = (t, bad) => { $('#syncMsg').textContent = t; $('#syncChip').hidden = !syncCfg; $('#syncChip').textContent = bad ? 'Sync problem: see Settings' : 'Sync on'; };
+const syncUI = () => { $('#syncOff').hidden = !!syncCfg; $('#syncOn').hidden = !syncCfg; $('#syncChip').hidden = !syncCfg; };
+async function gh(token, path, opt = {}) {
+  let res;
+  try { res = await fetch('https://api.github.com' + path, { cache: 'no-store', ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token } }); }
+  catch (e) { throw Object.assign(new Error('Offline, or GitHub can’t be reached. Progress is safe on this device and will sync later.'), { offline: true }); }
+  if (res.ok) return res.json();
+  if (res.status === 401) throw Object.assign(new Error('GitHub didn’t accept the access token. It may have expired or been mistyped. If sync was already on, press Stop syncing and paste a new token.'), { status: 401 });
+  throw Object.assign(new Error('GitHub refused the request (error ' + res.status + '). Check that the token has Contents set to Read and write.'), { status: res.status });
+}
+const toB64 = str => { let b = ''; for (const c of new TextEncoder().encode(str)) b += String.fromCharCode(c); return btoa(b); };
+const fromB64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const dayOf = t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+// "Reset all progress" has to reach the other device too: drop whatever the not-yet-reset side practised before it.
+function dropBefore(x, reset) {
+  for (const [id, c] of Object.entries(x.cards)) if ((c.last || 0) < reset) delete x.cards[id];
+  for (const d of Object.keys(x.days || {})) if (d <= dayOf(reset)) delete x.days[d];
+}
+// Order-independent text of what sync cares about. Settings are left out because each device keeps its own.
+const stable = v => v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => k + ':' + stable(v[k])).join() + '}' : String(v);
+const fingerprint = x => stable({ c: x.cards, d: x.days || {}, g: x.sigLast || {}, r: x.reset || 0 });
+async function syncOnce() {
+  const path = '/repos/' + syncCfg.repo + '/contents/' + SYNC_FILE;
+  let file = null;
+  try { file = await gh(syncCfg.token, path); } catch (e) { if (e.status !== 404) throw e; }
+  let remote = null;
+  if (file) {
+    try { remote = JSON.parse(fromB64(file.content)); } catch (e) {}
+    if (!remote || typeof remote !== 'object' || !remote.cards) throw new Error('The shared progress file can’t be read, so it has been left alone.');
+  }
+  const remoteWas = remote && fingerprint(remote), mineWas = fingerprint(S);
+  if (remote) {
+    const a = S.reset || 0, b = remote.reset || 0;
+    if (a > b) dropBefore(remote, a); else if (b > a) { dropBefore(S, b); S.reset = b; }
+    merge(remote);
+  }
+  if (fingerprint(S) !== mineWas) {
+    S.updated = Date.now();
+    try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {}
+    applySettings(); refresh();
+    if (!running) showIntro();
+    if (!$('#v-progress').hidden) renderProgress();
+  }
+  if (fingerprint(S) !== remoteWas) await gh(syncCfg.token, path, { method: 'PUT', body: JSON.stringify({ message: 'Practice on ' + DEVICE, content: toB64(JSON.stringify(S)), ...(file ? { sha: file.sha } : {}) }) });
+}
+async function sync() {
+  if (!syncCfg) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; clearTimeout(syncTimer); syncTimer = 0;
+  try {
+    for (let i = 0; ; i++) {
+      // 409/422: the other device saved in between, so read its version and merge again
+      try { await syncOnce(); break; } catch (e) { if (![409, 422].includes(e.status) || i >= 2) throw e; }
+      if (!syncCfg) break;
+    }
+    if (syncCfg) syncSay('Syncing with ' + syncCfg.repo + '. Last synced at ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '.');
+  } catch (e) { if (syncCfg) syncSay(e.message, !e.offline); }
+  syncing = false;
+  if (syncAgain) { syncAgain = false; sync(); }
+}
+// During a session, sync at most once a minute.
+function syncSoon() { if (syncCfg && !syncTimer) syncTimer = setTimeout(sync, 60000); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' || syncTimer) sync(); });
+window.addEventListener('online', () => sync());
+$('#bSyncOn').addEventListener('click', async () => {
+  const token = $('#syncToken').value.trim(), say = t => { $('#syncSetupMsg').textContent = t; };
+  if (!token) { say('Paste the access token first.'); return; }
+  $('#bSyncOn').disabled = true; say('Connecting…');
+  try {
+    const { login } = await gh(token, '/user');
+    let repo;
+    try { repo = await gh(token, '/repos/' + login + '/' + SYNC_REPO); }
+    catch (e) { if (e.status === 404) throw new Error('The token works, but it can’t see a repository called ' + SYNC_REPO + '. Check that the repository exists and that the token was given access to it.'); throw e; }
+    if (!repo.private) throw new Error(repo.full_name + ' is public. Make it private first, so your practice record isn’t visible to everyone.');
+    syncCfg = { token, repo: repo.full_name };
+    try { localStorage.setItem(SYNC_LS, JSON.stringify(syncCfg)); } catch (e) {}
+    $('#syncToken').value = ''; say(''); syncUI(); syncSay('Syncing…'); sync();
+  } catch (e) { say(e.message); }
+  $('#bSyncOn').disabled = false;
+});
+$('#bSyncNow').addEventListener('click', () => { syncSay('Syncing…'); sync(); });
+$('#bSyncStop').addEventListener('click', () => { syncCfg = null; clearTimeout(syncTimer); syncTimer = 0; try { localStorage.removeItem(SYNC_LS); } catch (e) {} syncUI(); $('#syncSetupMsg').textContent = 'Syncing stopped on this device. Its progress is still here.'; });
 
 // ---------- tabs & controls ----------
 function show(v) {
@@ -583,5 +673,6 @@ let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(draw, 80); 
 applySettings();
 route();
 showIntro();
+if (window.claude) $('#syncBox').hidden = true; else { syncUI(); sync(); }
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
